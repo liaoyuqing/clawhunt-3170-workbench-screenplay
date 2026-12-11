@@ -1,0 +1,14 @@
+{
+  "name": "clawhunt-3170-workbench-screenplay",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "会员空间平台业务员工作台 7 段操作录屏脚本文档与虚构演示数据清单",
+  "scripts": {
+    "validate": "node scripts/validate-duration.mjs .",
+    "test": "node --test tests/"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}

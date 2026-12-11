@@ -1,0 +1,19 @@
+screenplay duration check
+documents: docs/screenplay.md, docs/demo-data.md
+generated_at: 2026-12-11T12:26:09.163Z
+
+segment 1: 28s / 5 shots / 线索列表按来源「官网入会申请」筛选并认领
+segment 2: 26s / 4 shots / 官网线索详情与首次联系跟进记录
+segment 3: 24s / 4 shots / 预约参观与到访状态更新
+segment 4: 27s / 4 shots / 房态图查看并预留工位（7 天自动释放）
+segment 5: 33s / 5 shots / 生成报价单与折扣超出权限的主管审批
+segment 6: 30s / 5 shots / 招商助理起草跟进消息并进入复核队列
+segment 7: 25s / 4 shots / 发起电子签合同并查看业绩页
+total: 193s, allowed 120-240 => PASS
+
+AC1 | 7 段脚本时长列合计 | expected: 7 段按序，合计 120–240 秒 | actual: 7 段，合计 193 秒 | PASS
+AC2 | 第 5 段折扣超权限审批镜头 | expected: 第 5 段含「折扣超出权限」与「主管审批」 | actual: 两个关键词均命中 | PASS
+AC3 | 第 6 段 AI 草稿复核队列镜头 | expected: 第 6 段含「复核队列」与「不得直接对外发送」 | actual: 两个关键词均命中 | PASS
+AC4 | 演示数据全部虚构且金额标注虚构 | expected: 4 条线索、2 种房型、1 份报价单；所有金额行含「虚构」 | actual: 4 条线索 / 2 种房型 / 1 份报价单；金额行 6 条，未标注 0 条；脚本金额行 2 条 | PASS
+
+RESULT: PASS
