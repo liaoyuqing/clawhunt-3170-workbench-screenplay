@@ -1,0 +1,19 @@
+screenplay duration check (AC1: every segment total 120-240s)
+documents: docs/screenplay.md, docs/demo-data.md
+generated_at: 2026-12-11T12:42:26.842Z
+
+segment 1: 150s / 5 shots / 线索列表按来源「官网入会申请」筛选并认领
+segment 2: 180s / 4 shots / 官网线索详情与首次联系跟进记录
+segment 3: 160s / 4 shots / 预约参观与到访状态更新
+segment 4: 170s / 4 shots / 房态图查看并预留工位（7 天自动释放）
+segment 5: 200s / 5 shots / 生成报价单与折扣超出权限的主管审批
+segment 6: 165s / 5 shots / 招商助理起草跟进消息并进入复核队列
+segment 7: 150s / 3 shots / 发起电子签合同并查看业绩页
+total: 1175s / 30 shots; every segment must be 120-240s => PASS
+
+AC1 | 每段时长列合计 | expected: 7 段按序，每段 120–240 秒 | actual: 7 段：150 / 180 / 160 / 170 / 200 / 165 / 150，合计 1175 秒；30 个镜头 | PASS
+AC2 | 第 5 段折扣超权限审批镜头 | expected: 含「超出权限」「主管审批」「AI 不参与计算」，且无「AI 计算金额」 | actual: 四个判据全部命中 | PASS
+AC3 | 第 6 段 AI 草稿复核队列镜头 | expected: 含「复核队列」「待复核」「不能直接对外发送」「确认发送」 | actual: 四个关键词均命中 | PASS
+AC4 | 演示数据全部虚构且金额标注虚构 | expected: 4 条线索、2 种房型、1 份报价单；所有金额行含「虚构」 | actual: 4 条线索 / 2 种房型 / 1 份报价单；线索行 4 条全部带虚构 是；金额行 10 条，未标注 0 条；脚本金额行 4 条 | PASS
+
+RESULT: PASS
