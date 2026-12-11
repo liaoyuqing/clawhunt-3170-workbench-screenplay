@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 /**
  * Validate the 7-segment screenplay and the fictional demo dataset.
+ * AC1 is read literally: every segment duration column total must be 120-240 seconds.
  * Zero runtime dependencies: Node.js 18+ only.
  * Exit codes: 0 pass, 1 validation failure, 2 usage failure.
  */
@@ -8,7 +9,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-export const DURATION_LIMITS = Object.freeze({ min: 120, max: 240 });
+export const SEGMENT_LIMITS = Object.freeze({ min: 120, max: 240 });
+export const MIN_SHOTS = 3;
 
 export function parseScreenplay(text) {
   const segments = [];
@@ -40,7 +42,7 @@ export function parseScreenplay(text) {
     }
     if (line.startsWith("|")) {
       const cells = line.split("|").slice(1, -1).map((cell) => cell.trim());
-      if (cells.length === 6 && /^\d+-\d+$/.test(cells[0]) && /^\d+$/.test(cells[5])) {
+      if (cells.length === 6 && /^S\d+-\d{2}$/.test(cells[0]) && /^\d+$/.test(cells[5])) {
         current.shots.push({
           id: cells[0],
           screen: cells[1],
@@ -59,8 +61,8 @@ export function parseScreenplay(text) {
 }
 
 export function readDemoData(text) {
-  const lastLine = text.split(/\r?\n/).filter((line) => line.includes("¥"));
-  const unlabeledAmountLines = lastLine.filter((line) => !line.includes("虚构"));
+  const amountLines = text.split(/\r?\n/).filter((line) => line.includes("¥"));
+  const unlabeledAmountLines = amountLines.filter((line) => !line.includes("虚构"));
   const ids = (pattern) => {
     const found = new Set();
     for (const match of text.matchAll(pattern)) found.add(match[0]);
@@ -69,6 +71,8 @@ export function readDemoData(text) {
   const leadIds = ids(/L-\d{3}/g);
   const roomIds = ids(/RT-\d{2}/g);
   const quoteIds = ids(/Q-\d{4}-\d{3}/g);
+  const leadRows = text.split(/\r?\n/).filter((line) => /^\|\s*L-\d{3}\s*\|/.test(line));
+  const leadRowsAllFictional = leadRows.every((line) => line.includes("虚构"));
   return {
     leadCount: leadIds.size,
     roomCount: roomIds.size,
@@ -76,12 +80,14 @@ export function readDemoData(text) {
     leadIds: [...leadIds].sort(),
     roomIds: [...roomIds].sort(),
     quoteIds: [...quoteIds].sort(),
-    amountLines: lastLine.length,
+    leadRows: leadRows.length,
+    leadRowsAllFictional,
+    amountLines: amountLines.length,
     unlabeledAmountLines,
   };
 }
 
-export function evaluateRepository(root, limits = DURATION_LIMITS) {
+export function evaluateRepository(root, limits = SEGMENT_LIMITS) {
   const screenplayPath = path.join(root, "docs", "screenplay.md");
   const demoPath = path.join(root, "docs", "demo-data.md");
   const checks = [];
@@ -101,38 +107,46 @@ export function evaluateRepository(root, limits = DURATION_LIMITS) {
   }
 
   const total = segments.reduce((sum, segment) => sum + segment.total, 0);
+  const shotCount = segments.reduce((sum, segment) => sum + segment.shots.length, 0);
   const ordered = segments.length === 7 && segments.every((segment, index) => segment.index === index + 1);
   const allHaveShots = segments.length > 0 && segments.every((segment) => segment.shots.length > 0);
   const footerMatches = segments.every((segment) => segment.declaredTotal === null || segment.declaredTotal === segment.total);
-  const inRange = total >= limits.min && total <= limits.max;
+  const everySegmentInRange = allHaveShots && segments.every((segment) => segment.total >= limits.min && segment.total <= limits.max);
+  const cellsComplete = segments.every((segment) => segment.shots.every((shot) =>
+    shot.screen && shot.action && shot.narration && shot.caption && shot.narration.length >= 40,
+  ));
+  const segmentSummary = segments.map((segment) => segment.total).join(" / ");
   checks.push({
     id: "AC1",
-    name: "7 段脚本时长列合计",
-    expected: "7 段按序，合计 " + limits.min + "–" + limits.max + " 秒",
-    actual: segments.length + " 段，合计 " + total + " 秒",
-    ok: ordered && allHaveShots && inRange && footerMatches,
+    name: "每段时长列合计",
+    expected: "7 段按序，每段 " + limits.min + "–" + limits.max + " 秒",
+    actual: segments.length + " 段：" + segmentSummary + "，合计 " + total + " 秒；" + shotCount + " 个镜头",
+    ok: ordered && allHaveShots && everySegmentInRange && footerMatches && cellsComplete,
   });
 
   const segmentText = (index) => (segments.find((segment) => segment.index === index)?.text ?? "");
-  const ac2 = segmentText(5).includes("折扣超出权限") && segmentText(5).includes("主管审批");
+  const text5 = segmentText(5);
+  const ac2 = text5.includes("超出权限") && text5.includes("主管审批") && text5.includes("AI 不参与计算") && !text5.includes("AI 计算金额");
   checks.push({
     id: "AC2",
     name: "第 5 段折扣超权限审批镜头",
-    expected: "第 5 段含「折扣超出权限」与「主管审批」",
-    actual: ac2 ? "两个关键词均命中" : "关键词缺失",
+    expected: "含「超出权限」「主管审批」「AI 不参与计算」，且无「AI 计算金额」",
+    actual: ac2 ? "四个判据全部命中" : "判据缺失或出现反向表述",
     ok: ac2,
   });
 
-  const ac3 = segmentText(6).includes("复核队列") && segmentText(6).includes("不得直接对外发送");
+  const text6 = segmentText(6);
+  const ac3 = ["复核队列", "待复核", "不能直接对外发送", "确认发送"].every((word) => text6.includes(word));
   checks.push({
     id: "AC3",
     name: "第 6 段 AI 草稿复核队列镜头",
-    expected: "第 6 段含「复核队列」与「不得直接对外发送」",
-    actual: ac3 ? "两个关键词均命中" : "关键词缺失",
+    expected: "含「复核队列」「待复核」「不能直接对外发送」「确认发送」",
+    actual: ac3 ? "四个关键词均命中" : "关键词缺失",
     ok: ac3,
   });
 
   const demoCountsOk = demo !== null && demo.leadCount === 4 && demo.roomCount === 2 && demo.quoteCount === 1;
+  const allLeadRowsFictional = demo !== null && demo.leadRows === 4 && demo.leadRowsAllFictional;
   const allAmountsLabeled = demo !== null && demo.amountLines > 0 && demo.unlabeledAmountLines.length === 0;
   const screenplayAmountLines = segments
     .flatMap((segment) => segment.text.split(/\r?\n/))
@@ -144,22 +158,24 @@ export function evaluateRepository(root, limits = DURATION_LIMITS) {
     expected: "4 条线索、2 种房型、1 份报价单；所有金额行含「虚构」",
     actual: demo === null
       ? "演示数据不可读"
-      : demo.leadCount + " 条线索 / " + demo.roomCount + " 种房型 / " + demo.quoteCount + " 份报价单；金额行 " + demo.amountLines + " 条，未标注 " + demo.unlabeledAmountLines.length + " 条；脚本金额行 " + screenplayAmountLines.length + " 条",
-    ok: demoCountsOk && allAmountsLabeled && screenplayAmountsOk,
+      : demo.leadCount + " 条线索 / " + demo.roomCount + " 种房型 / " + demo.quoteCount + " 份报价单；线索行 " + demo.leadRows + " 条全部带虚构 " + (demo.leadRowsAllFictional ? "是" : "否") + "；金额行 " + demo.amountLines + " 条，未标注 " + demo.unlabeledAmountLines.length + " 条；脚本金额行 " + screenplayAmountLines.length + " 条",
+    ok: demoCountsOk && allLeadRowsFictional && allAmountsLabeled && screenplayAmountsOk,
   });
 
   if (!ordered) notes.push("段编号不连续或不是 7 段");
   if (!allHaveShots) notes.push("存在没有镜头行的段落");
+  if (!everySegmentInRange) notes.push("存在段合计不在 " + limits.min + "-" + limits.max + " 秒的段落");
   if (!footerMatches) notes.push("段尾「段合计」与镜头时长之和不一致");
+  if (!cellsComplete) notes.push("存在空单元格或旁白过短的镜头");
   if (demo !== null && demo.unlabeledAmountLines.length > 0) {
     notes.push("演示数据金额未标注虚构：" + demo.unlabeledAmountLines.join(" / "));
   }
 
-  const durationPass = ordered && allHaveShots && inRange && footerMatches;
   return {
     ok: checks.every((check) => check.ok),
-    durationPass,
+    durationPass: ordered && allHaveShots && everySegmentInRange && footerMatches,
     segments,
+    shotCount,
     total,
     limits,
     demo,
@@ -169,13 +185,13 @@ export function evaluateRepository(root, limits = DURATION_LIMITS) {
 }
 
 function csvCell(value) {
-  const text = String(value).replace(/"/g, "" + String.fromCharCode(34) + String.fromCharCode(34));
-  return '"' + text + '"';
+  const text = String(value);
+  return '"' + text.replaceAll(String.fromCharCode(34), String.fromCharCode(34) + String.fromCharCode(34)) + '"';
 }
 
 export function buildReports(result) {
   const lines = [];
-  lines.push("screenplay duration check");
+  lines.push("screenplay duration check (AC1: every segment total 120-240s)");
   lines.push("documents: docs/screenplay.md, docs/demo-data.md");
   lines.push("generated_at: " + new Date().toISOString());
   lines.push("");
@@ -183,7 +199,7 @@ export function buildReports(result) {
     const topic = segment.heading.replace(/^##\s+/, "").split("·").slice(1).join("·").replace(/（\d+\s*秒）$/, "").trim();
     lines.push("segment " + segment.index + ": " + segment.total + "s / " + segment.shots.length + " shots" + (topic ? " / " + topic : ""));
   }
-  lines.push("total: " + result.total + "s, allowed " + result.limits.min + "-" + result.limits.max + " => " + (result.durationPass ? "PASS" : "FAIL"));
+  lines.push("total: " + result.total + "s / " + result.shotCount + " shots; every segment must be " + result.limits.min + "-" + result.limits.max + "s => " + (result.durationPass ? "PASS" : "FAIL"));
   lines.push("");
   for (const check of result.checks) {
     lines.push(check.id + " | " + check.name + " | expected: " + check.expected + " | actual: " + check.actual + " | " + (check.ok ? "PASS" : "FAIL"));
@@ -251,7 +267,7 @@ if (invokedDirectly) {
   for (const segment of result.segments) {
     process.stdout.write("segment " + segment.index + ": " + segment.total + "s\n");
   }
-  process.stdout.write("total: " + result.total + "s (allowed " + result.limits.min + "-" + result.limits.max + ")\n");
+  process.stdout.write("total: " + result.total + "s / " + result.shotCount + " shots; every segment must be " + result.limits.min + "-" + result.limits.max + "s\n");
   for (const check of result.checks) {
     process.stdout.write(check.id + ": " + (check.ok ? "PASS" : "FAIL") + " - " + check.actual + "\n");
   }
